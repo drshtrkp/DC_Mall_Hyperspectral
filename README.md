@@ -173,7 +173,7 @@ The final project (May 2024), originally in MATLAB, had three steps:
 
 ## Author
 
-**Darshita Patel**, MSc Artificial Intelligence and Data Science, University of East London<br>
+**Darshita Patel**, MSc GeoData Science, Purdue University <br>
 [drshtrkp.com](https://drshtrkp.com) · [LinkedIn](https://www.linkedin.com/in/drshtrkp/) · [GitHub](https://github.com/drshtrkp) · d6shptl@hotmail.com
 
 Code: MIT licence. The DC Mall image is provided with the permission of the Spectral Information Technology Application Center of Virginia, which collected it.
