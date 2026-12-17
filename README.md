@@ -1,179 +1,147 @@
-# Washington DC Mall Hyperspectral Data Analysis
+# Hyperspectral land-cover mapping in Washington, DC
 
-Supervised and unsupervised classification of the **HYDICE Washington DC Mall** hyperspectral image (191 bands, 0.4–2.4 µm) in Python. This repository rebuilds, from MultiSpec and MATLAB, my hyperspectral projects for **ECE 57700 Engineering Aspects of Remote Sensing at Purdue University**:
+Each pixel in the airborne **HYDICE Washington DC Mall** image contains 191 spectral measurements. I rebuilt my Purdue University remote sensing project in Python to turn those measurements into a map of seven classes — roof, street, path, grass, trees, water and shadow.
 
-| Part | Question | Script | Headline result |
-|---|---|---|---|
-| 1 | Quadratic maximum likelihood with **DAFE** features: thematic map of 7 ground-cover classes | `part1_dafe_quadratic_ml.py` | **95.2%** test accuracy (8 features) |
-| 2 | How do **6 classifiers × 3 statistics estimators** behave with large vs tiny training sets? | `part2_classifiers_training_size.py` | Quadratic ML/ECHO best with plenty of data; singular with 3 pixels/class; LOOC rescues them |
-| 3 | **DAFE vs DBFE vs NWFE** feature extraction | `part3_feature_extraction.py` | DBFE best from 10 features (95.0%) |
-| Extra | Final project: **diffusion maps**, **k-means** (k = 7), **PSO clustering + 1-NN** | `final_project_diffusion_kmeans_pso.py` | **98.3%** test accuracy (original MATLAB result: 99.88%) |
+Using eight features extracted by discriminant analysis (DAFE), a quadratic maximum likelihood classifier correctly labelled **7,687 of 8,079 test pixels (95.15%)**. With just three features, it reached **94.76%**. The difference was 31 pixels.
 
-All numbers below come from running the scripts in this repository on `dc.tif`; every run takes under 2 minutes on a laptop CPU.
+[Run the experiments](#run-the-experiments) · [Inspect the test fields](results/part1/training_and_test_fields.png) · [Explore the results](results/)
 
-![Thematic map, Part 1](results/part1/thematic_map_10features.png)
+<p align="center">
+  <a href="results/part3/DBFE_10features_maps.png"><img src="results/part3/DBFE_10features_maps.png" width="535" alt="The National Mall in colour infrared, the ten-feature DBFE land-cover map, and a map of how closely each pixel fits its assigned class"></a>
+</p>
 
-## Data
+*The Reflecting Pool appears almost black in the infrared composite (left) and blue in the map produced with ten decision boundary features (DBFE, centre). The right panel shows how closely each pixel fits its assigned spectral subclass. Lighter areas indicate a closer fit.*
 
-HYDICE airborne flight line over the Washington DC Mall, 23 August 1995: **1280 lines × 307 pixels × 191 bands** (the course brief quotes 1208 lines; the distributed `dc.tif` has 1280). Bands in the opaque 0.9 and 1.4 µm water-absorption regions have been removed from the original 210. Colour-IR views use bands 60, 27 and 17.
+## Where did the shadows go?
 
-| File | Where |
-|---|---|
-| `data/dc.tif` (~150 MB, not in git) | `python scripts/download_data.py`, or Purdue MultiSpec [Hyperspectral Images](https://engineering.purdue.edu/~biehl/MultiSpec/hyperspectral.html) |
-| `data/dctest.project` (included) | MultiSpec project file with the **60 test fields** (8,079 pixels) for Roof, Street, Path, Grass, Trees, Water, Shadow |
+The DBFE map above scored **94.97% overall**. It identified **99.0% of water pixels** but only **56.7% of shadows**. The test fields contain 3,834 roof pixels and just 97 shadow pixels, so overall accuracy gives little weight to shadow errors.
 
-## How to run
+Water and shadows both look dark in the infrared image. To check whether the classifier confused them, I examined the [confusion matrix for a second model](results/part1/part1_report.md). Of the 97 shadow pixels, the ten-feature DAFE model recognised 54 and labelled the rest as **roof (31)** or **street (12)**. None went to water.
+
+## Comparing three ways to extract features
+
+I selected **35 training fields** (6,531 pixels) across the 1,280 × 307 image. The [MultiSpec project](data/dctest.project) supplies **60 test fields** (8,079 pixels). The code checks that the two sets share no pixels.
+
+To capture differences between materials, I ran k-means within each labelled class. Roofs alone split into five spectral groups. The classifier fits a Gaussian distribution to each of the 18 resulting subclasses and maps its predictions back to the seven labels.
+
+I kept the classifier and fields fixed and varied the number of features from 1 to 15. Each feature combines measurements from the original spectral bands.
+
+| Feature extraction method | What it captures | Peak test accuracy | At 10 features |
+|---|---|---:|---:|
+| **DAFE** · Discriminant Analysis Feature Extraction | Separation between subclass means relative to variation within each subclass | **95.15%** at 8 | 92.59% |
+| **DBFE** · Decision Boundary Feature Extraction | Directions perpendicular to the boundaries between predicted classes | **94.97%** at 10 | **94.97%** |
+| **NWFE** · Nonparametric Weighted Feature Extraction | Differences between local averages, weighted towards samples near class boundaries | **93.38%** at 7 | 92.91% |
+
+![Test accuracy by feature count. DAFE peaks at eight features, and DBFE leads from ten through fifteen.](results/part3/accuracy_vs_features.png)
+
+With ten features, DBFE identified **93.8% of street pixels** compared with 75.2% for DAFE. NWFE had the highest recall for **paths (97.1%)** and **shadows (66.0%)**. For a pedestrian map, I would test NWFE first and check how often it mistakes other surfaces for paths.
+
+**Evaluation scope** · The [comparison](results/part3/part3_report.md) reports the best observed scores on the same test fields across multiple feature counts. Transfer to a new flight line or city remains untested.
+
+## What happens with only 55 training pixels?
+
+I compared minimum distance, Fisher linear discriminant, quadratic maximum likelihood, a simplified spatial classifier (ECHO), spectral angle mapping (SAM) and constrained energy minimisation (CEM). The first four use ten DAFE features. SAM and CEM use all 191 bands.
+
+Sampling 55 pixels from the existing subclasses left only three or four examples per subclass. That is too few to estimate an invertible ten-dimensional covariance matrix for quadratic maximum likelihood or ECHO.
+
+| Approach on the reduced set | Test accuracy |
+|---|---:|
+| Minimum distance with standard estimates | 84.27% |
+| ECHO with leave-one-out covariance estimation | 78.64% |
+| ECHO with expectation-maximisation using 20,000 unlabelled pixels | **84.50%** |
+
+Adding unlabelled pixels helped ECHO with few labels. With all 6,531 training pixels, standard ECHO scored 93.02% and the enhanced version fell to 82.63%. [See the full results](results/part2/part2_results.json).
+
+## Can seven prototypes reproduce a k-means map?
+
+This experiment measures **agreement with a computer-generated segmentation**. The seven cluster IDs have no assigned land-cover meaning.
+
+1. Standardise the spectra. Compute three [diffusion-map coordinates](results/diffusion_kmeans_pso/step1_diffusion_maps.png) for visualisation and ten principal components (PCA) for clustering.
+2. Fit k-means to the full scene. Sample 19,648 training pixels and 58,944 separate test pixels from the seven clusters.
+3. Use particle swarm optimisation (PSO) to find seven centres from a subset of 5,000 training pixels. Initialise one particle with k-means, then match the final centres to the training cluster IDs and assign each test pixel to its nearest centre.
+
+On the 58,944 test pixels, the nearest-neighbour classifier (1-NN) matched **98.29%** of the k-means labels using **seven centres**. Using all 19,648 training pixels as reference points gave **97.46%** agreement.
+
+[Compare the two maps and their disagreements](results/diffusion_kmeans_pso/step2_3_thematic_maps.png) · [Inspect the run configuration and metrics](results/diffusion_kmeans_pso/metrics.json)
+
+## Run the experiments
+
+You need Git and Python 3. A CPU is sufficient. The repository includes the test fields and saved results. The image is a separate download of about 150 MB.
 
 ```bash
-pip install -r requirements.txt
-python scripts/download_data.py                 # or copy dc.tif into data/
-python part1_dafe_quadratic_ml.py               # results/part1/
-python part2_classifiers_training_size.py       # results/part2/
-python part3_feature_extraction.py              # results/part3/
-python final_project_diffusion_kmeans_pso.py    # results/diffusion_kmeans_pso/
+git clone https://github.com/drshtrkp/DC_Mall_Hyperspectral.git
+cd DC_Mall_Hyperspectral
+python -m venv .venv
 ```
 
-Parts 2 and 3 import the training fields and subclasses from Part 1, so all three use the same training statistics. You can also open [`notebooks/DC_Mall_Colab.ipynb`](notebooks/DC_Mall_Colab.ipynb) in Google Colab and run all cells.
+Activate the environment with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell. Then run these commands from the repository root.
 
----
+```bash
+python -m pip install -r requirements.txt
+python scripts/download_data.py
+```
 
-## Part 1: DAFE + quadratic maximum likelihood
+The [download script](scripts/download_data.py) uses a [Hugging Face mirror](https://huggingface.co/datasets/danaroth/washington_dc_mall). If the download fails, get the image from [Purdue MultiSpec](https://engineering.purdue.edu/~biehl/MultiSpec/hyperspectral.html) and save it as `data/dc.tif`.
 
-**Training fields.**
-- 35 rectangular fields (6,531 pixels), placed by visual interpretation of the colour-IR image and spread along the whole flight line.
-- Each field was checked for homogeneity using brightness variation and NDVI.
-- **No field overlaps a test field**; the script refuses to run if one does.
-- Shadow fields are 2-pixel strips along building walls where every pixel is dark but not water, the same shape as the test shadow fields.
-- After a first run mislabelled the Potomac and the Capitol Reflecting Pool as Roof, two water fields were added there. This took Water from 78% to 99.9%.
+Run any experiment independently. These commands write fresh outputs under `runs/` and preserve the committed examples in `results/`.
 
-![Training and test fields](results/part1/training_and_test_fields.png)
+```bash
+python part1_dafe_quadratic_ml.py --out runs/part1
+python part2_classifiers_training_size.py --out runs/part2
+python part3_feature_extraction.py --out runs/part3
+python final_project_diffusion_kmeans_pso.py --out runs/clustering
+```
 
-**Spectral subclasses.** Each information class was split into spectral subclasses by k-means on its training pixels, giving 18 subclasses in total:
+To check the clustering pipeline without the image, skip the download and run this synthetic example after installing the dependencies.
 
-| Class | Subclasses |
-|---|---|
-| Roof | 5 (from white, brown, light, cyan and grey roof fields) |
-| Grass | 3 |
-| Water | 3 |
-| Street, Path, Trees, Shadow | 1–2 each |
+```bash
+python final_project_diffusion_kmeans_pso.py --synthetic --ds-step 40 --iters 20 --out runs/synthetic
+```
 
-DAFE (Fisher discriminant analysis) is computed on the subclasses, and quadratic ML (one Gaussian per subclass, equal priors) is applied to the first *k* features.
+<details>
+<summary>Run in Google Colab</summary>
 
-| DAFE features | 1 | 2 | 3 | 5 | 8 | 10 | 17 |
-|---|---|---|---|---|---|---|---|
-| Training (%) | 65.7 | 90.9 | 94.9 | 97.4 | 98.3 | 98.2 | 98.9 |
-| **Test (%)** | 42.4 | 92.4 | 94.8 | 94.3 | **95.2** | 92.6 | 94.1 |
+Open the [notebook](notebooks/DC_Mall_Colab.ipynb) in Colab. Its first code cell uses a different repository name. Replace that cell with the commands below, then run the remaining cells in order.
 
-Test accuracy per class with 10 features:
+```python
+!git clone https://github.com/drshtrkp/DC_Mall_Hyperspectral.git
+%cd DC_Mall_Hyperspectral
+!python -m pip install -q -r requirements.txt
+```
 
-| Class | Test (%) |
-|---|---|
-| Roof | 95.6 |
-| Street | 75.2 |
-| Path | 89.7 |
-| Grass | 86.2 |
-| Trees | 100 |
-| Water | 99.9 |
-| Shadow | 55.7 |
+</details>
 
-Full tables and confusion matrices are in [results/part1/part1_report.md](results/part1/part1_report.md).
+## Repository guide
 
-## Part 2: algorithms and training-set size
-
-Entries are **training/test** overall accuracy (%).
-- **Baseline:** the Part 1 training set.
-- **1 Pixel/Training Field:** the upper-left pixel of each field, topped up to ≥ 3 pixels per subclass (55 pixels).
-
-| | Min Dist. | Fisher LD | Quadratic ML | ECHO | Corr (SAM) | Matched Filter (CEM) |
-|---|---|---|---|---|---|---|
-| **Baseline** (6,531 px) | | | | | | |
-| 1. Standard | 97/92 | 97/92 | 98/93 | 98/93 | 86/83 | 92/85 |
-| LOOC | 97/92 | 97/92 | 98/93 | 98/93 | 86/83 | 92/85 |
-| Enhanced | 95/92 | 94/92 | 91/82 | 88/83 | 80/77 | 79/85 |
-| **1 Pixel/Training Field** (55 px) | | | | | | |
-| 2. Standard | 100/84 | 100/81 | singular | singular | 93/81 | 100/58 |
-| LOOC | 100/84 | 100/82 | 100/79 | 100/79 | 93/81 | 100/58 |
-| Enhanced | 84/78 | 89/79 | 78/83 | 71/85 | 73/82 | 62/77 |
-
-![Part 2 test accuracy](results/part2/part2_test_accuracy.png)
-
-**What it shows.**
-- **Complex classifiers need precise class statistics.** With ~930 pixels per class, the second-order classifiers (quadratic ML, ECHO) are the most accurate.
-- **With 3–4 pixels per subclass, their covariance matrices become singular.** Simple minimum distance holds up best (84%), and training accuracy of 100% hides overfitting.
-- **LOOC adapts its estimate to the sample size.** It picks a mixing value ≈ 1 (each subclass's own covariance) for the baseline and 2–3 (the shared covariance) for the tiny set, which makes ML and ECHO usable again.
-- **Enhanced (EM) statistics help the small-sample second-order classifiers but hurt with the full set.** The unlabelled pixels pull the class models away from the training data.
-
-**Implementation notes.**
-- Min. Dist., Fisher LD, quadratic ML and ECHO use 10 DAFE features. SAM and CEM use the 191 bands.
-- ECHO is a simplified version of Kettig & Landgrebe's method: homogeneous 2×2 cells are merged into objects, and each object is classified as a whole.
-
-## Part 3: DAFE vs DBFE vs NWFE
-
-Quadratic ML with the Part 1 training statistics, using the first *k* transformed features.
-
-| Features | 1 | 2 | 3 | 5 | 8 | 10 | 15 |
-|---|---|---|---|---|---|---|---|
-| DAFE (%) | 42.4 | 92.4 | **94.8** | **94.3** | **95.1** | 92.6 | 93.5 |
-| DBFE (%) | **70.9** | 86.5 | 87.2 | 88.4 | 94.2 | **95.0** | **94.3** |
-| NWFE (%) | 60.9 | 91.1 | 92.0 | 88.4 | 93.1 | 92.9 | 92.3 |
-
-![Accuracy vs number of features](results/part3/accuracy_vs_features.png)
-
-- **DAFE** is strongest with 2–3 features, but it can give at most (subclasses − 1) features. Its eigenfunctions are spiky and dominated by noisy infrared bands, because it inverts the within-class scatter.
-- **DBFE** gives the best single feature and the best results from 10 features on, including Street 94% and Roof 99.9%. Its eigenfunctions are smooth bands of weight in the visible and near-infrared.
-- **NWFE** gives the best Path (97%) and Shadow (66%) accuracy. It concentrates its weight on a few narrow bands at the edges of the water-absorption gaps.
-
-Thematic and probability images for 10 features are in `results/part3/*_10features_maps.png`. The eigenfunction plots are in `results/part3/*_eigenfunctions.png`.
-
-![DBFE eigenfunctions](results/part3/DBFE_eigenfunctions.png)
-
-## Extra: diffusion maps, k-means and PSO + 1-NN
-
-The final project (May 2024), originally in MATLAB, had three steps:
-1. Reduce the image to 3 diffusion-map components. Here they are computed on every 10th pixel and extended to all pixels with the Nyström method.
-2. Segment it into 7 classes with k-means.
-3. Treat those classes as truth, then classify with PSO clustering (7 clusters) followed by 1-nearest-neighbour.
-
-| Method | Train | Test |
+| Experiment | Python entry point | Saved report |
 |---|---|---|
-| PSO (7 clusters) + 1-NN | 98.32% | **98.29%** |
-| 1-NN on all training pixels | — | 97.46% |
-| *Original MATLAB project (2024)* | | *99.88%* |
+| Training fields and map accuracy | [Part 1](part1_dafe_quadratic_ml.py) | [Fields and confusion matrices](results/part1/part1_report.md) |
+| Classifier performance with limited labels | [Part 2](part2_classifiers_training_size.py) | [Training-size comparison](results/part2/part2_report.md) |
+| Spectral feature extraction | [Part 3](part3_feature_extraction.py) | [Accuracy by feature and class](results/part3/part3_report.md) |
+| Clustering and prototype classification | [Final project](final_project_diffusion_kmeans_pso.py) | [Segmentation summary](results/diffusion_kmeans_pso/summary.md) |
 
-![Diffusion maps, k-means and PSO + 1-NN](results/diffusion_kmeans_pso/step2_3_thematic_maps.png)
+Parts 2 and 3 import the training and test preparation code from Part 1. The [dcmall package](dcmall/) contains the image readers, diffusion maps, PSO, evaluation and plotting functions.
 
-**PSO implementation choices:**
-- **Hybrid PSO** (van der Merwe & Engelbrecht): one particle starts from the k-means solution. Plain PSO stalled in poor local optima on the real image, scoring 57–97% depending on the random seed.
-- **k-means and PSO run in the same 10-component PCA space.** Otherwise several equally good partitions exist and accuracy is unstable.
+## From MultiSpec and MATLAB to Python
 
-## Repository layout
+I originally developed these experiments in MultiSpec and MATLAB for **ECE 57700, Engineering Aspects of Remote Sensing**, at Purdue University. The Python version brings the field definitions, feature extraction, classification and evaluation together in four runnable experiments.
 
-```
-├── part1_dafe_quadratic_ml.py              # Part 1
-├── part2_classifiers_training_size.py      # Part 2
-├── part3_feature_extraction.py             # Part 3
-├── final_project_diffusion_kmeans_pso.py   # diffusion maps + k-means + PSO/1-NN
-├── dcmall/                                 # helpers for the final-project pipeline
-├── data/  dctest.project, README.md        # dc.tif goes here
-├── scripts/download_data.py
-├── notebooks/DC_Mall_Colab.ipynb
-└── results/                                # reports (.md), figures, metrics (.json)
-```
+In this GeoAI project, inspecting the map changed how I sampled the data. An early model labelled parts of the Potomac River and Capitol Reflecting Pool as roofs. I added a training field at each site to capture a wider range of water spectra. In the final [ten-feature DAFE run](results/part1/part1_report.md), the model correctly identified 1,223 of 1,224 water pixels.
 
-## References
+<details>
+<summary>Methods and reading</summary>
 
-1. D. Landgrebe, *Signal Theory Methods in Multispectral Remote Sensing*, Wiley, 2003. MultiSpec: L. Biehl & D. Landgrebe, Purdue University.
-2. C. Lee, D. Landgrebe, "Feature extraction based on decision boundaries," *IEEE TPAMI*, 1993.
-3. B.-C. Kuo, D. Landgrebe, "Nonparametric weighted feature extraction for classification," *IEEE TGRS*, 2004.
-4. J. Hoffbeck, D. Landgrebe, "Covariance matrix estimation and classification with limited training data," *IEEE TPAMI*, 1996.
-5. B. Shahshahani, D. Landgrebe, "The effect of unlabeled samples in reducing the small sample size problem," *IEEE TGRS*, 1994.
-6. R. Kettig, D. Landgrebe, "Classification of multispectral image data by extraction and classification of homogeneous objects," *IEEE Trans. Geoscience Electronics*, 1976.
-7. R. Coifman, S. Lafon, "Diffusion maps," *Applied and Computational Harmonic Analysis*, 2006.
-8. D. van der Merwe, A. Engelbrecht, "Data clustering using particle swarm optimization," *IEEE CEC*, 2003.
+- D. Landgrebe (2003). *Signal Theory Methods in Multispectral Remote Sensing*. Wiley.
+- C. Lee and D. Landgrebe (1993). Feature extraction based on decision boundaries. *IEEE TPAMI*.
+- B.-C. Kuo and D. Landgrebe (2004). Nonparametric weighted feature extraction for classification. *IEEE TGRS*.
+- J. Hoffbeck and D. Landgrebe (1996). Covariance matrix estimation and classification with limited training data. *IEEE TPAMI*.
+- B. Shahshahani and D. Landgrebe (1994). The effect of unlabeled samples in reducing the small sample size problem. *IEEE TGRS*.
+- R. Kettig and D. Landgrebe (1976). Classification of multispectral image data by extraction and classification of homogeneous objects. *IEEE Transactions on Geoscience Electronics*.
+- R. Coifman and S. Lafon (2006). Diffusion maps. *Applied and Computational Harmonic Analysis*.
+- D. van der Merwe and A. Engelbrecht (2003). Data clustering using particle swarm optimization. *IEEE CEC*.
 
-## Author
+</details>
 
-**Darshita Patel**, MSc GeoData Science, Purdue University <br>
-[drshtrkp.com](https://drshtrkp.com) · [LinkedIn](https://www.linkedin.com/in/drshtrkp/) · [GitHub](https://github.com/drshtrkp) · d6shptl@hotmail.com
+**Darshita Patel** · [Portfolio](https://drshtrkp.com) · [LinkedIn](https://www.linkedin.com/in/drshtrkp/) · [GitHub](https://github.com/drshtrkp)
 
-Code: MIT licence. The DC Mall image is provided with the permission of the Spectral Information Technology Application Center of Virginia, which collected it.
+The [MIT licence](LICENSE) covers the code. The [DC Mall imagery](data/README.md) is provided with permission from the Spectral Information Technology Application Center of Virginia, which collected it.
